@@ -1,10 +1,17 @@
 language: go
 
 go:
-  - 1.6
-  - 1.7
-  - 1.8
-  - tip
+  - "1.6.4"
+  - "1.7.6"
+  - "1.8.7"
+  - "1.11"
+
+# Modern Travis images no longer clone Go repos inside GOPATH (go_import_path is
+# ignored), and Go < 1.11 cannot build outside it: build from a GOPATH copy.
+before_install:
+  - mkdir -p "$GOPATH/src/github.com/Masterminds"
+  - cp -r "$TRAVIS_BUILD_DIR" "$GOPATH/src/github.com/Masterminds/goutils"
+  - cd "$GOPATH/src/github.com/Masterminds/goutils"
 
 script:
   - go test -v

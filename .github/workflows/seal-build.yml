@@ -1,0 +1,72 @@
+name: seal-build
+
+# Build-and-pack only: the test suite runs on Travis (.travis.yml).
+on:
+  workflow_dispatch: {}
+
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.21"
+          cache: false
+
+      - name: Cache Go module downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/go/pkg/mod
+          key: seal-zip-helper-golang.org-x-mod-v0.14.0
+
+      - name: Compile check (Go 1.10 era sources)
+        run: GO111MODULE=off go build -v .
+
+      - name: Produce the module zip with golang.org/x/mod/zip.CreateFromDir
+        run: |
+          set -euo pipefail
+          # Copy the tree outside the checkout and drop this workflow file, which
+          # must not ship in the module zip.
+          mkdir -p "$RUNNER_TEMP/src" "$RUNNER_TEMP/helper" dist
+          cp -a . "$RUNNER_TEMP/src/"
+          rm -rf "$RUNNER_TEMP/src/.git" "$RUNNER_TEMP/src/dist"
+          rm -f "$RUNNER_TEMP/src/.github/workflows/seal-build.yml"
+          rmdir "$RUNNER_TEMP/src/.github/workflows" "$RUNNER_TEMP/src/.github"
+          cd "$RUNNER_TEMP/helper"
+          cat > main.go <<'EOF'
+          package main
+
+          import (
+          	"log"
+          	"os"
+
+          	"golang.org/x/mod/module"
+          	"golang.org/x/mod/zip"
+          )
+
+          func main() {
+          	m := module.Version{Path: os.Args[1], Version: os.Args[2]}
+          	f, err := os.Create(os.Args[4])
+          	if err != nil {
+          		log.Fatal(err)
+          	}
+          	defer f.Close()
+          	if err := zip.CreateFromDir(f, m, os.Args[3]); err != nil {
+          		log.Fatal(err)
+          	}
+          	log.Printf("created module zip: %s", os.Args[4])
+          }
+          EOF
+          go mod init example.com/sealzip
+          go get golang.org/x/mod@v0.14.0
+          go run . github.com/Masterminds/goutils v1.1.0 "$RUNNER_TEMP/src" "$GITHUB_WORKSPACE/dist/v1.1.0.zip"
+          unzip -l "$GITHUB_WORKSPACE/dist/v1.1.0.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: go-module-zip
+          path: dist/v1.1.0.zip
+          if-no-files-found: error
